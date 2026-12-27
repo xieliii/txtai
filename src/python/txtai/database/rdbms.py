@@ -150,7 +150,6 @@ class RDBMS(Database):
     def resolve(self, name, alias=None):
         # Standard column names
         sections = ["indexid", "id", "tags", "entry"]
-        noprefix = ["data", "object", "score", "text"]
 
         # Alias expression
         if alias:
@@ -175,7 +174,7 @@ class RDBMS(Database):
             return f"s.{name}"
 
         # Standard columns - no prefixes
-        if name.lower() in noprefix:
+        if name.lower() in Statement.UNQUALIFIED:
             return name
 
         # Other columns come from documents.data JSON

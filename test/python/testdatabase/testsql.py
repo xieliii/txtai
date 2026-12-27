@@ -360,6 +360,52 @@ class TestSQL(unittest.TestCase):
         self.assertEqual([x["id"] for x in aggregate("select id, price from txtai order by 2", results)], ["b", "c", "a"])
         self.assertEqual([x["id"] for x in aggregate("select id, price from txtai order by 1 desc", results)], ["c", "b", "a"])
 
+    def testAggregateQuotedAliases(self):
+        """
+        Test double-quoted aliases that overlap with other column names
+        """
+
+        # Group by the source text and order by the count aliased to "text"
+        query = 'select text as label, count(*) as "text" from txtai group by "text" order by "text" desc'
+        results = [{"label": "red", "text": 1}, {"label": "blue", "text": 1}, {"label": "blue", "text": 2}]
+        self.assertEqual(Aggregate()(query, results), [{"label": "blue", "text": 3}, {"label": "red", "text": 1}])
+
+        # A JSON field can have the same name as another column's alias
+        query = 'select price as amount, text as "price" from txtai order by "price"'
+        results = [{"amount": 2, "price": "red"}, {"amount": 5, "price": "blue"}]
+        self.assertEqual(Aggregate()(query, results), [{"amount": 5, "price": "blue"}, {"amount": 2, "price": "red"}])
+
+    def testAggregateQuotedColumns(self):
+        """
+        Test grouping and ordering shard results by double-quoted column names
+        """
+
+        query = 'select text, count(*) as "Item count" from txtai group by "text" order by "Item count" desc, "text"'
+        results = []
+        for texts in (["blue", "red"], ["red", "green", "red"]):
+            shard = DatabaseFactory.create({"content": True})
+            self.addCleanup(shard.close)
+            shard.insert([(uid, text, None) for uid, text in enumerate(texts)])
+            results.extend(shard.search(query))
+
+        self.assertEqual(
+            Aggregate()(query, results), [{"text": "red", "Item count": 3}, {"text": "blue", "Item count": 1}, {"text": "green", "Item count": 1}]
+        )
+
+        # Group by the original column of an alias and order by a numeric alias
+        query = 'select text as label, count(*) as "1" from txtai group by "TEXT" order by "1" desc'
+        results = [{"label": "red", "1": 1}, {"label": "blue", "1": 1}, {"label": "blue", "1": 1}]
+        self.assertEqual(Aggregate()(query, results), [{"label": "blue", "1": 2}, {"label": "red", "1": 1}])
+
+    def testAggregateQuotedGroup(self):
+        """
+        Test grouping by a quoted alias containing spaces
+        """
+
+        query = 'select text as "Item label", count(*) as n from txtai group by "ITEM LABEL" order by n desc'
+        results = [{"Item label": "red", "n": 1}, {"Item label": "blue", "n": 1}, {"Item label": "blue", "n": 2}]
+        self.assertEqual(Aggregate()(query, results), [{"Item label": "blue", "n": 3}, {"Item label": "red", "n": 1}])
+
     def testAlias(self):
         """
         Test alias clauses

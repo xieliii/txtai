@@ -7,6 +7,8 @@ import operator
 
 from functools import partial
 
+from ..schema import Statement
+
 from .base import SQL
 from .error import SQLError
 from .token import Token
@@ -251,12 +253,14 @@ class Aggregate(SQL):
             results ordered using order by clause
         """
 
+        aliases = query.get("aliases")
+
         # Sort in reverse order
         for clause in query["orderby"][::-1]:
             clause, reverse, last = Token.sortorder(clause)
 
             # Match order by column by column name, by the expression an alias names or by column position
-            column = next((column for x, column in enumerate(columns) if self.matches(clause, x, column, expressions)), None)
+            column = next((column for x, column in enumerate(columns) if self.matches(clause, x, column, expressions, aliases)), None)
 
             # Order by columns must be in select clause
             if column:
@@ -268,7 +272,7 @@ class Aggregate(SQL):
 
         return results
 
-    def matches(self, name, index, column, expressions):
+    def matches(self, name, index, column, expressions, aliases=None):
         """
         Checks if a group by or order by term references a result column. A term matches the column name or the
         expression an alias names, case-insensitively. An integer term is a 1-based column position, like in SQL.
@@ -278,6 +282,7 @@ class Aggregate(SQL):
             index: column index
             column: column name
             expressions: {column: expression}
+            aliases: select aliases that take precedence in order by
 
         Returns:
             True if the term references the column, False otherwise
@@ -286,6 +291,16 @@ class Aggregate(SQL):
         name = name.lower()
         if name.isdigit():
             return int(name) == index + 1
+
+        # ORDER BY prefers a quoted alias, while GROUP BY prefers the underlying database column.
+        if name.startswith('"') and name.endswith('"'):
+            identifier = name[1:-1]
+            if aliases and identifier in aliases:
+                return identifier == column.lower()
+            if identifier in Statement.UNQUALIFIED:
+                return expressions[column].lower() in (identifier, name)
+            if identifier == column.lower():
+                return True
 
         return name in (column.lower(), expressions[column].lower())
 

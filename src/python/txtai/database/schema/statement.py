@@ -8,6 +8,9 @@ class Statement:
     Standard database schema SQL statements.
     """
 
+    # Columns that can be referenced without a table prefix
+    UNQUALIFIED = ("data", "object", "score", "text")
+
     # Temporary table for working with id batches
     CREATE_BATCH = """
         CREATE TEMP TABLE IF NOT EXISTS batch (
